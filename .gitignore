@@ -1,0 +1,10 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+.pytest_cache/
+*.mp4
+.DS_Store
+*.swp
