@@ -1,0 +1,7 @@
+2010-01-01 | bus   | BOS | SFO
+2010-13-01 | plane | BOS | SFO
+2099-01-01 | plane | BOS | SFO
+2010-01-01 | plane | BOS
+2010-01-01 | car   | Xyzzyplughville | BOS
+2010-01-01 | car   | BOS | BOS
+2010-01-01 | train | Springfield | BOS
