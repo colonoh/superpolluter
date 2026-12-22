@@ -52,7 +52,7 @@ def test_check_on_valid_file_prints_summary_and_writes_no_video(tmp_path, capsys
     assert code == 0
     assert not list(tmp_path.glob("*.mp4"))
     rows = {r.split()[0]: r.split() for r in out.splitlines() if r.startswith("  ") and " trips " in r}
-    assert [rows[m][1] for m in ("plane", "train", "boat", "car", "total")] == ["2", "1", "1", "2", "6"]
+    assert [rows[m][1] for m in ("plane", "train", "boat", "car", "total")] == ["2", "1", "1", "3", "7"]
     assert rows["train"][-2] == "290"
     years = [r.split()[0] for r in out.splitlines() if r.strip()[:4].isdigit() and len(r.split()) == 6]
     assert years == ["2007", "2009", "2011", "2014", "2016", "2018"]

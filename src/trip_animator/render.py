@@ -1,4 +1,6 @@
-"""Draw the trips onto a map and encode the frames as an MP4 (contracts/video-output.md, v1).
+"""Draw the trips onto a map and encode the frames as an MP4.
+
+Contract: specs/002-offset-repeat-routes/contracts/video-output.md (v2).
 
 No process-wide matplotlib state is touched (Constitution §4): the figure is built without
 pyplot and the ffmpeg path is set only inside an rc_context for the duration of the render.
@@ -18,8 +20,9 @@ from matplotlib.collections import LineCollection
 from matplotlib.patches import FancyBboxPatch
 from matplotlib.figure import Figure
 
-from trip_animator.timeline import Timeline, central_longitude, counter_values, fit_extent, split_antimeridian, to_map_xy
-from trip_animator.trips import MileageSummary, TransitMode, Trip
+from trip_animator.timeline import (OFFSET_STEP_FRAC, Timeline, central_longitude, counter_values, fit_extent,
+                                    offset_xy, split_antimeridian, to_map_xy)
+from trip_animator.trips import MileageSummary, TransitMode, Trip, route_repeats
 
 WIDTH_IN, HEIGHT_IN, DPI = 19.2, 10.8, 100
 TRAIL_ALPHA, TRAIL_WIDTH, CURRENT_WIDTH = 0.6, 2.0, 3.5
@@ -38,13 +41,16 @@ def render_video(
 ) -> None:
     timeline = Timeline(len(trips), duration_s, fps, hold_s)
     central = central_longitude(trips)
-    segments = [split_antimeridian(to_map_xy(t.path, central)) for t in trips]
+    extent = fit_extent(trips, central)
+    step = OFFSET_STEP_FRAC * (extent[3] - extent[2])
+    offset = [offset_xy(to_map_xy(t.path, central), r, step) for t, r in zip(trips, route_repeats(trips))]
+    segments = [split_antimeridian(xy) for xy in offset]
 
     fig = Figure(figsize=(WIDTH_IN, HEIGHT_IN), dpi=DPI)
     FigureCanvasAgg(fig)
     proj = ccrs.PlateCarree(central_longitude=central)
     ax = fig.add_axes((0, 0, 1, 1), projection=proj)
-    ax.set_extent(fit_extent(trips, central), crs=proj)
+    ax.set_extent(extent, crs=proj)
     ax.add_feature(cfeature.OCEAN, facecolor="white")
     ax.add_feature(cfeature.LAND, facecolor="#e3e3e3")
     ax.add_feature(cfeature.COASTLINE, linewidth=0.5, edgecolor="#777777")
@@ -79,7 +85,7 @@ def render_video(
                     ends[mode].set_data([p[0] for p in dots[mode]], [p[1] for p in dots[mode]])
                     completed += 1
                 trip = trips[index]
-                partial = [] if holding else _visible_part(trip, share, central)
+                partial = [] if holding else _visible_part(offset[index], share)
                 current.set_segments(partial)
                 current.set_color(trip.mode.colour)
                 head.set_data([partial[-1][-1][0]] if partial else [], [partial[-1][-1][1]] if partial else [])
@@ -93,9 +99,9 @@ def render_video(
                     progress(i + 1, timeline.total_frames)
 
 
-def _visible_part(trip: Trip, share: float, central: float) -> list:
-    count = max(2, math.ceil(share * len(trip.path)))
-    return split_antimeridian(to_map_xy(trip.path[:count], central))
+def _visible_part(xy: list, share: float) -> list:
+    """The drawn-so-far part of a trip's (offset) map path, so it matches the trail exactly."""
+    return split_antimeridian(xy[:max(2, math.ceil(share * len(xy)))])
 
 
 def _counter_panel(fig: Figure) -> dict:

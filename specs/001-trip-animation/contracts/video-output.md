@@ -1,5 +1,7 @@
 # Contract: Video Output
 
+> **Superseded** by [specs/002-offset-repeat-routes/contracts/video-output.md](../../002-offset-repeat-routes/contracts/video-output.md). Kept unchanged below as history.
+
 **Version**: 1. Any change to the container, codec, resolution, frame rate or frame layout bumps this version.
 
 | Property | Value |

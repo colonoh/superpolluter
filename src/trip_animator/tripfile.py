@@ -1,11 +1,11 @@
-"""Parse and validate a trip file (format v1: specs/001-trip-animation/contracts/trip-file-format.md)."""
+"""Parse and validate a trip file (format v2: specs/002-offset-repeat-routes/contracts/trip-file-format.md)."""
 
 import re
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 
-SUPPORTED_VERSION = "v1"
+SUPPORTED_VERSIONS = ("v1", "v2")  # v2 = v1 without the rt option
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _VERSION = re.compile(r"#!\s*trips\s+(\S+)\s*$")
 
@@ -38,7 +38,6 @@ class TripLine:
     mode: TransitMode
     origin: str
     destination: str
-    round_trip: bool = False
     miles_override: float | None = None
 
 
@@ -63,9 +62,9 @@ def parse_trip_file(text: str, today: date, source: str = "the trip file") -> tu
         version = _VERSION.match(stripped)
         if version and not seen_content:
             seen_content = True
-            if version.group(1) != SUPPORTED_VERSION:
+            if version.group(1) not in SUPPORTED_VERSIONS:
                 errors.append(LineError(None, f'unsupported trip file version "{version.group(1)}" '
-                                              f"(this tool reads {SUPPORTED_VERSION})"))
+                                              f"(this tool reads {' and '.join(SUPPORTED_VERSIONS)})"))
                 return [], errors
             continue
         seen_content = True
@@ -97,10 +96,10 @@ def _parse_line(line_no: int, text: str, today: date) -> tuple[TripLine | None, 
         problems.append("destination is empty")
     if origin and destination and _normalise(origin) == _normalise(destination):
         problems.append("origin and destination are the same place")
-    round_trip, miles = _parse_options(fields[4:], problems)
+    miles = _parse_options(fields[4:], problems)
     if problems:
         return None, [LineError(line_no, p) for p in problems]
-    return TripLine(line_no, when, mode, origin, destination, round_trip, miles), []
+    return TripLine(line_no, when, mode, origin, destination, miles), []
 
 
 def _parse_date(text: str, today: date, problems: list[str]) -> date | None:
@@ -116,20 +115,19 @@ def _parse_date(text: str, today: date, problems: list[str]) -> date | None:
     return when
 
 
-def _parse_options(options: list[str], problems: list[str]) -> tuple[bool, float | None]:
-    round_trip, miles, seen = False, None, set()
+def _parse_options(options: list[str], problems: list[str]) -> float | None:
+    miles, seen = None, False
     for opt in options:
-        key = "miles" if opt.lower().startswith("miles=") else opt.lower()
-        if key not in ("rt", "miles"):
-            problems.append(f'unknown option "{opt}" (expected rt or miles=N)')
+        if opt.lower() == "rt":
+            problems.append("round trips are no longer supported; write the return journey as its own line")
             continue
-        if key in seen:
-            problems.append(f'option "{key}" given more than once')
+        if not opt.lower().startswith("miles="):
+            problems.append(f'unknown option "{opt}" (expected miles=N)')
             continue
-        seen.add(key)
-        if key == "rt":
-            round_trip = True
+        if seen:
+            problems.append('option "miles" given more than once')
             continue
+        seen = True
         value = opt.split("=", 1)[1].strip()
         try:
             miles = float(value)
@@ -138,7 +136,7 @@ def _parse_options(options: list[str], problems: list[str]) -> tuple[bool, float
         except ValueError:
             problems.append(f'miles must be a positive number, got "{value}"')
             miles = None
-    return round_trip, miles
+    return miles
 
 
 def _normalise(place: str) -> str:

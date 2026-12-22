@@ -27,10 +27,11 @@ The output is a 1920×1080 H.264 MP4 that plays in ordinary video players and on
 There's one trip per line, with fields separated by `|`. Lines starting with `#` are comments.
 
 ```text
-#! trips v1
+#! trips v2
 # date     | mode  | from           | to             | options
 2007-03-02 | plane | BOS            | SFO
-2009-08-12 | car   | Boston, MA     | Portland, ME   | rt
+2009-08-12 | car   | Boston, MA     | Portland, ME
+2009-08-14 | car   | Portland, ME   | Boston, MA
 2011-06-15 | train | Paris, France  | Lyon, France   | miles=290
 2016-07-02 | boat  | Dover, UK      | Calais, France
 2018-05-20 | car   | 44.43,-110.59  | Denver, CO
@@ -39,13 +40,15 @@ There's one trip per line, with fields separated by `|`. Lines starting with `#`
 - **Date**: always `YYYY-MM-DD`.
 - **Mode**: `plane` (or `flight`), `train` (or `rail`), `boat` (or `ferry`, `ship`), `car` (or `drive`).
 - **Places**: a 3-letter airport code in capitals (`BOS`), a place name (`Lyon, France`), or coordinates as `lat,lon`.
-- **Options**:
-  - `rt` marks a round trip, which counts double.
-  - `miles=N` sets the one-way mileage yourself.
+- **Options**: `miles=N` sets the trip's mileage yourself.
+
+Each line is one trip in one direction. To show a trip there and back, write the return journey as its own line, as in the Portland example above. The old `rt` (round trip) option is no longer supported: a file that still uses it gets an error on each such line, telling you to add the return line.
+
+When you travel the same route more than once, in either direction and by any mode, each repeat is drawn as its own line just above the last, so you can see how often you made the trip.
 
 Distances are straight lines over the globe for every mode. Car, train and boat trips therefore come out shorter than the real route; use `miles=N` when you want exact numbers. Trips under 100 miles are accepted and counted.
 
-If anything in the file is wrong, every problem is listed with its line number and no video is made. The full format is in [specs/001-trip-animation/contracts/trip-file-format.md](specs/001-trip-animation/contracts/trip-file-format.md).
+If anything in the file is wrong, every problem is listed with its line number and no video is made. The full format is in [specs/002-offset-repeat-routes/contracts/trip-file-format.md](specs/002-offset-repeat-routes/contracts/trip-file-format.md).
 
 ### Ambiguous places
 
