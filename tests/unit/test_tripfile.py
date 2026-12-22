@@ -6,9 +6,10 @@ from trip_animator.tripfile import parse_trip_file
 from trip_animator.trips import TransitMode
 
 CONTRACT_EXAMPLE = """\
-#! trips v1
+#! trips v2
 # Family trips
-2006-08-12 | car   | Boston, MA   | Portland, ME  | rt
+2006-08-12 | car   | Boston, MA   | Portland, ME
+2006-08-14 | car   | Portland, ME | Boston, MA
 2007-03-02 | plane | BOS          | SFO
 2007-03-09 | plane | SFO          | BOS
 2011-06-15 | train | Paris, France | Lyon, France | miles=290   # TGV
@@ -27,16 +28,17 @@ def parse(text, today=date(2026, 12, 21)):
 def test_contract_example_parses_cleanly():
     lines, errors = parse(CONTRACT_EXAMPLE)
     assert errors == []
-    assert [t.line_no for t in lines] == [3, 4, 5, 6, 7, 8]
+    assert [t.line_no for t in lines] == [3, 4, 5, 6, 7, 8, 9]
     first = lines[0]
     assert first.date == date(2006, 8, 12)
     assert first.mode is TransitMode.CAR
     assert (first.origin, first.destination) == ("Boston, MA", "Portland, ME")
-    assert first.round_trip is True and first.miles_override is None
-    tgv = lines[3]
-    assert tgv.miles_override == 290 and tgv.round_trip is False
+    assert first.miles_override is None
+    assert (lines[1].origin, lines[1].destination) == ("Portland, ME", "Boston, MA")
+    tgv = lines[4]
+    assert tgv.miles_override == 290
     assert tgv.destination == "Lyon, France"  # inline comment stripped
-    assert lines[4].mode is TransitMode.BOAT
+    assert lines[5].mode is TransitMode.BOAT
 
 
 def test_version_directive_is_optional():
@@ -66,12 +68,39 @@ def test_every_mode_spelling(word, mode):
     assert errors == [] and lines[0].mode is mode
 
 
-@pytest.mark.parametrize("opts", ["rt | miles=212", "miles=212 | rt", "RT|miles=212.5"])
-def test_options_in_any_order(opts):
+@pytest.mark.parametrize("opts", ["miles=212", "MILES=212.5", "  miles=212  "])
+def test_miles_option(opts):
     lines, errors = parse(f"2010-01-01 | car | Boston, MA | Portland, ME | {opts}\n")
     assert errors == []
-    assert lines[0].round_trip is True
     assert lines[0].miles_override in (212, 212.5)
+
+
+@pytest.mark.parametrize("opts", ["rt", "RT", "miles=5 | rt"])
+def test_round_trip_option_is_rejected(opts):
+    assert only_error(f"2010-01-01 | car | Boston, MA | Portland, ME | {opts}\n") == (
+        "line 1: round trips are no longer supported; write the return journey as its own line"
+    )
+
+
+def test_every_round_trip_line_is_reported_in_one_run():
+    text = (
+        "#! trips v1\n"
+        "2010-01-01 | car | Boston, MA | Portland, ME | rt\n"
+        "2010-01-02 | plane | BOS | SFO\n"
+        "2010-01-03 | plane | SFO | BOS | miles=10 | rt\n"
+    )
+    lines, errors = parse(text)
+    assert [t.line_no for t in lines] == [3]
+    assert [str(e) for e in errors] == [
+        "line 2: round trips are no longer supported; write the return journey as its own line",
+        "line 4: round trips are no longer supported; write the return journey as its own line",
+    ]
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_v1_and_v2_headers_are_accepted(version):
+    lines, errors = parse(f"#! trips {version}\n2010-01-01 | plane | BOS | SFO\n")
+    assert errors == [] and len(lines) == 1
 
 
 def test_places_are_trimmed_and_line_numbers_are_source_lines():
@@ -119,7 +148,7 @@ def test_empty_origin_and_destination():
 
 def test_unknown_option():
     assert only_error("2010-01-01 | plane | BOS | SFO | oneway\n") == (
-        'line 1: unknown option "oneway" (expected rt or miles=N)'
+        'line 1: unknown option "oneway" (expected miles=N)'
     )
 
 
@@ -131,7 +160,9 @@ def test_bad_miles(bad):
 
 
 def test_duplicate_option():
-    assert only_error("2010-01-01 | plane | BOS | SFO | rt | rt\n") == 'line 1: option "rt" given more than once'
+    assert only_error("2010-01-01 | plane | BOS | SFO | miles=1 | miles=2\n") == (
+        'line 1: option "miles" given more than once'
+    )
 
 
 def test_same_origin_and_destination_text():
@@ -139,9 +170,9 @@ def test_same_origin_and_destination_text():
 
 
 def test_unsupported_version_is_file_level():
-    lines, errors = parse("#! trips v2\n2010-01-01 | plane | BOS | SFO\n")
+    lines, errors = parse("#! trips v3\n2010-01-01 | plane | BOS | SFO\n")
     assert [(e.line_no, e.message) for e in errors] == [
-        (None, 'unsupported trip file version "v2" (this tool reads v1)')
+        (None, 'unsupported trip file version "v3" (this tool reads v1 and v2)')
     ]
 
 

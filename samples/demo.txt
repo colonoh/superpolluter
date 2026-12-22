@@ -1,6 +1,7 @@
-#! trips v1
+#! trips v2
 2007-03-02 | plane | BOS | SFO
-2009-08-12 | car   | Boston, MA | Portland, ME | rt
+2009-08-12 | car   | Boston, MA | Portland, ME
+2009-08-14 | car   | Portland, ME | Boston, MA
 2011-06-15 | train | Paris, France | Lyon, France | miles=290
 2014-01-10 | plane | LAX | NRT
 2016-07-02 | boat  | Dover, UK | Calais, France

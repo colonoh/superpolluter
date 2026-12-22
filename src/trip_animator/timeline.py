@@ -9,6 +9,10 @@ DRAW_SHARE = 0.7  # share of each trip's slot spent drawing the arc; the rest is
 ASPECT = 16 / 9
 MIN_SPAN_DEG = 5.0
 PADDING = 0.10
+OFFSET_STEP_FRAC = 0.005  # one repeat step, as a share of the map's height (research D4)
+MAX_OFFSET_STEPS = 7  # up to 8 lines per route
+OFFSET_CAP = 0.15  # outermost line at most this share of the route's on-map length from the first
+OFFSET_RAMP = 0.2  # share of the path at each end where the offset eases back to the endpoint
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,34 @@ def central_longitude(trips: list[Trip]) -> float:
 def to_map_xy(path, central_lon: float) -> list[tuple[float, float]]:
     """(lon, lat) points to map x/y for a PlateCarree projection centred on central_lon."""
     return [(((lon - central_lon + 180) % 360) - 180, lat) for lon, lat in path]
+
+
+def offset_xy(xy: list[tuple[float, float]], steps: int, step: float) -> list[tuple[float, float]]:
+    """Push a projected path sideways for the steps-th repeat of its route (research D2-D5).
+
+    North for mostly east-west routes, east otherwise, so both directions stack the same way.
+    The endpoints stay put; x is unwrapped first and wrapped back after.
+    """
+    if steps <= 0:
+        return xy
+    xs = [xy[0][0]]
+    for prev, (x, _) in zip(xy, xy[1:]):
+        jump = x - prev[0]
+        xs.append(xs[-1] + jump - 360 * round(jump / 360))
+    dx, dy = xs[-1] - xs[0], xy[-1][1] - xy[0][1]
+    chord = math.hypot(dx, dy)
+    nx, ny = -dy / chord, dx / chord
+    if (ny if abs(dx) >= abs(dy) else nx) < 0:
+        nx, ny = -nx, -ny
+    size = min(steps, MAX_OFFSET_STEPS) * min(step, OFFSET_CAP * chord / MAX_OFFSET_STEPS)
+    last = len(xy) - 1
+    out = []
+    for i, (x, (_, y)) in enumerate(zip(xs, xy)):
+        t = i / last
+        u = min(1.0, t / OFFSET_RAMP, (1 - t) / OFFSET_RAMP)
+        w = size * u * u * (3 - 2 * u)  # smoothstep: no corner where the ramp meets the flat middle
+        out.append((((x + w * nx + 180) % 360) - 180, y + w * ny))
+    return out
 
 
 def split_antimeridian(xy: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:

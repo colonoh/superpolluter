@@ -4,7 +4,7 @@ import pytest
 
 from trip_animator.places import Place
 from trip_animator.tripfile import TripLine
-from trip_animator.trips import MileageSummary, TransitMode, build_trips, format_summary, summarize
+from trip_animator.trips import MileageSummary, TransitMode, build_trips, format_summary, route_repeats, summarize
 
 BOS = Place("BOS", 42.3643, -71.0052, "General Edward Lawrence Logan International Airport", "airport")
 SFO = Place("SFO", 37.6190, -122.3750, "San Francisco International Airport", "airport")
@@ -15,8 +15,8 @@ NEAR = Place("44.43,-110.59", 44.43, -110.59, "44.43,-110.59", "coords")
 PLACES = {p.query: p for p in (BOS, SFO, LAX, PDX, NEAR)}
 
 
-def line(n, d, mode, o, dest, rt=False, miles=None):
-    return TripLine(n, date.fromisoformat(d), mode, o, dest, rt, miles)
+def line(n, d, mode, o, dest, miles=None):
+    return TripLine(n, date.fromisoformat(d), mode, o, dest, miles)
 
 
 def build(lines, errors=None):
@@ -29,19 +29,23 @@ def build(lines, errors=None):
 def test_bos_sfo_geodesic_within_one_percent():
     (trip,), errors = build([line(1, "2010-01-01", TransitMode.PLANE, "BOS", "SFO")])
     assert errors == []
-    assert trip.one_way_miles == pytest.approx(2704, rel=0.01)
-    assert trip.miles == trip.one_way_miles
+    assert trip.miles == pytest.approx(2704, rel=0.01)
 
 
-def test_override_and_round_trip_doubling():
+def test_override_counts_once():
     trips, _ = build([
         line(1, "2010-01-01", TransitMode.TRAIN, "BOS", "SFO", miles=290),
-        line(2, "2010-01-02", TransitMode.CAR, "BOS", "SFO", rt=True, miles=100),
-        line(3, "2010-01-03", TransitMode.PLANE, "BOS", "SFO", rt=True),
+        line(2, "2010-01-02", TransitMode.PLANE, "BOS", "SFO"),
     ])
-    assert (trips[0].one_way_miles, trips[0].miles) == (290, 290)
-    assert (trips[1].one_way_miles, trips[1].miles) == (100, 200)
-    assert trips[2].miles == pytest.approx(2 * trips[2].one_way_miles)
+    assert trips[0].miles == 290
+    assert trips[1].miles == pytest.approx(2704, rel=0.01)
+
+
+def test_summary_counts_one_trip_per_line():
+    lines = [line(n, f"2010-01-{n:02d}", TransitMode.PLANE, "BOS" if n % 2 else "SFO", "SFO" if n % 2 else "BOS")
+             for n in range(1, 8)]
+    trips, _ = build(lines)
+    assert summarize(trips).total[0] == len(lines)
 
 
 def test_path_has_64_points_including_endpoints():
@@ -147,3 +151,54 @@ def test_format_summary_omits_optional_parts():
 
 def test_summary_is_a_mileage_summary():
     assert isinstance(sample_summary(False), MileageSummary)
+
+
+# --- repeated routes (002 T002) ----------------------------------------------
+
+BOS_NEAR = Place("42.36,-71.01", 42.36, -71.01, "42.36,-71.01", "coords")
+
+
+def repeats(lines):
+    trips, errors = build_trips(lines, {**PLACES, BOS_NEAR.query: BOS_NEAR}, {})
+    assert errors == []
+    return route_repeats(trips)
+
+
+def test_route_repeats_ignore_direction():
+    assert repeats([
+        line(1, "2010-01-01", TransitMode.PLANE, "BOS", "SFO"),
+        line(2, "2010-01-02", TransitMode.PLANE, "SFO", "BOS"),
+        line(3, "2010-01-03", TransitMode.PLANE, "BOS", "SFO"),
+    ]) == [0, 1, 2]
+
+
+def test_route_repeats_ignore_mode():
+    assert repeats([
+        line(1, "2010-01-01", TransitMode.PLANE, "BOS", "SFO"),
+        line(2, "2010-01-02", TransitMode.CAR, "BOS", "SFO"),
+    ]) == [0, 1]
+
+
+def test_route_repeats_match_nearby_places():
+    assert repeats([
+        line(1, "2010-01-01", TransitMode.PLANE, "BOS", "SFO"),
+        line(2, "2010-01-02", TransitMode.CAR, "42.36,-71.01", "SFO"),
+    ]) == [0, 1]
+
+
+def test_route_repeats_need_both_endpoints():
+    assert repeats([
+        line(1, "2010-01-01", TransitMode.PLANE, "BOS", "SFO"),
+        line(2, "2010-01-02", TransitMode.PLANE, "BOS", "LAX"),
+        line(3, "2010-01-03", TransitMode.PLANE, "SFO", "BOS"),
+    ]) == [0, 0, 1]
+
+
+def test_route_repeats_follow_input_order():
+    assert repeats([]) == []
+    assert repeats([
+        line(1, "2010-01-01", TransitMode.PLANE, "BOS", "LAX"),
+        line(2, "2010-01-02", TransitMode.PLANE, "BOS", "SFO"),
+        line(3, "2010-01-03", TransitMode.PLANE, "LAX", "BOS"),
+        line(4, "2010-01-04", TransitMode.PLANE, "SFO", "BOS"),
+    ]) == [0, 0, 1, 1]

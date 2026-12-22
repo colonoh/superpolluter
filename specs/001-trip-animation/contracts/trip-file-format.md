@@ -1,5 +1,7 @@
 # Contract: Trip File Format v1
 
+> **Superseded** by [specs/002-offset-repeat-routes/contracts/trip-file-format.md](../../002-offset-repeat-routes/contracts/trip-file-format.md). Kept unchanged below as history.
+
 **Boundary**: a user-authored text file goes into the `trip-animator` parser. This file is owned by the parser, which reconciles hand-typed variations at the boundary.
 
 ## Encoding and lines

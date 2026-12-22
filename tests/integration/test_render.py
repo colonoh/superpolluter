@@ -17,7 +17,7 @@ def make_trip(n, mode, a, b, miles):
     pa = Place(f"a{n}", a[1], a[0], f"a{n}", "coords")
     pb = Place(f"b{n}", b[1], b[0], f"b{n}", "coords")
     mid = Geod(ellps="WGS84").npts(a[0], a[1], b[0], b[1], 62)
-    return Trip(n, date(2010 + n, 1, 1), mode, False, pa, pb, miles, miles, ((pa.lon, pa.lat), *mid, (pb.lon, pb.lat)))
+    return Trip(n, date(2010 + n, 1, 1), mode, pa, pb, miles, ((pa.lon, pa.lat), *mid, (pb.lon, pb.lat)))
 
 
 def test_render_short_video(tmp_path):
@@ -46,3 +46,22 @@ def test_render_short_video(tmp_path):
 
     assert dict(matplotlib.rcParams) == rc_before
     assert matplotlib.get_backend() == backend_before
+
+
+def test_render_repeated_route(tmp_path):
+    a, b = (-71.0, 42.4), (-122.4, 37.6)
+    trips = [
+        make_trip(1, TransitMode.PLANE, a, b, 2704),
+        make_trip(2, TransitMode.PLANE, b, a, 2704),
+        make_trip(3, TransitMode.CAR, a, b, 2704),
+        make_trip(4, TransitMode.TRAIN, (2.35, 48.86), (4.84, 45.76), 290),
+    ]
+    out = tmp_path / "repeats.mp4"
+
+    render_video(trips, summarize(trips), out, duration_s=3)
+
+    frames, _ = imageio_ffmpeg.count_frames_and_secs(str(out))
+    assert abs(frames - 180) <= 1
+    probe = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-i", str(out)],
+                           capture_output=True, text=True).stderr
+    assert re.search(r"\b1920x1080\b", probe)

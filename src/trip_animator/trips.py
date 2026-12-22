@@ -9,9 +9,10 @@ from pyproj import Geod
 from trip_animator.places import Place
 from trip_animator.tripfile import LineError, TransitMode, TripLine
 
-__all__ = ["TransitMode", "Trip", "MileageSummary", "build_trips", "summarize", "format_summary"]
+__all__ = ["TransitMode", "Trip", "MileageSummary", "build_trips", "route_repeats", "summarize", "format_summary"]
 
 PATH_POINTS = 64  # including both endpoints
+ROUTE_MATCH_MILES = 10  # places this close count as the same end of a route
 _GEOD = Geod(ellps="WGS84")
 _METRES_PER_MILE = 1609.344
 _SOURCE_TAGS = {"coords": "coords", "airport": "airport", "geocoder": "lookup"}
@@ -22,10 +23,8 @@ class Trip:
     line_no: int
     date: date
     mode: TransitMode
-    round_trip: bool
     origin: Place
     destination: Place
-    one_way_miles: float
     miles: float
     path: tuple[tuple[float, float], ...]  # (lon, lat) points, endpoints included
 
@@ -54,13 +53,32 @@ def build_trips(
             errors.append(LineError(line.line_no, "origin and destination are the same place"))
             continue
         geodesic = _GEOD.inv(origin.lon, origin.lat, dest.lon, dest.lat)[2] / _METRES_PER_MILE
-        one_way = line.miles_override if line.miles_override is not None else geodesic
+        miles = line.miles_override if line.miles_override is not None else geodesic  # data-model.md Trip.miles
         middle = _GEOD.npts(origin.lon, origin.lat, dest.lon, dest.lat, PATH_POINTS - 2)
         path = ((origin.lon, origin.lat), *middle, (dest.lon, dest.lat))
-        trips.append(Trip(line.line_no, line.date, line.mode, line.round_trip, origin, dest,
-                          one_way, one_way * (2 if line.round_trip else 1), path))
+        trips.append(Trip(line.line_no, line.date, line.mode, origin, dest, miles, path))
     trips.sort(key=lambda t: (t.date, t.line_no))
     return trips, errors
+
+
+def route_repeats(trips: list[Trip]) -> list[int]:
+    """For each trip, how many earlier trips join the same two places (either way, any mode)."""
+    anchors: list[Place] = []  # first member of each place cluster
+    cluster: dict[str, int] = {}
+    for place in {p.query: p for t in trips for p in (t.origin, t.destination)}.values():
+        cluster[place.query] = next(
+            (i for i, a in enumerate(anchors)
+             if _GEOD.inv(a.lon, a.lat, place.lon, place.lat)[2] / _METRES_PER_MILE <= ROUTE_MATCH_MILES),
+            len(anchors))
+        if cluster[place.query] == len(anchors):
+            anchors.append(place)
+    seen: dict[frozenset, int] = {}
+    result = []
+    for t in trips:
+        key = frozenset((cluster[t.origin.query], cluster[t.destination.query]))
+        result.append(seen.get(key, 0))
+        seen[key] = result[-1] + 1
+    return result
 
 
 def summarize(trips: list[Trip], by_year: bool = False) -> MileageSummary:
